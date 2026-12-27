@@ -20,7 +20,7 @@ if nargin < 1, kind = 'base'; end
 if nargin < 2, opts = struct(); end
 
 def = struct('name','', 'folder','', 'eps_wh',1, 'eps_d',0, 'eps_dc',0, ...
-    'e2_mode',0, 'Vdc_e2',800, 'fc_e2',[], 'opt_z',[], ...
+    'e2_mode',0, 'Vdc_e2',800, 'fc_e2',[], 'opt_z',[], 'k_ad',0, 'vset',1, ...
     'log_ts',2e-4, 'fixed_step',1e-5, 'stop_time','2', 'save',true, 'quiet',false);
 fn = fieldnames(def);
 for i = 1:numel(fn)
@@ -49,8 +49,9 @@ if ~isfolder(opts.folder), mkdir(opts.folder); end
 % ---------- 参数、平衡点 ----------
 % E2 开关模型的平衡点用平均模型（e2_mode=0）求，再在切换 RHS 中从该平均平衡点启动
 p = mg_default_params(kind, 'eps_wh', opts.eps_wh, 'eps_d', opts.eps_d, 'eps_dc', opts.eps_dc, ...
-    'Vdc_e2', opts.Vdc_e2);
+    'Vdc_e2', opts.Vdc_e2, 'k_ad', opts.k_ad);
 if ~isempty(opts.fc_e2), p.fc_e2 = opts.fc_e2; end
+if opts.vset ~= 1, p.Vpk = opts.vset*p.Vpk; end
 if ~isempty(opts.opt_z), p = mg_apply_z(p, opts.opt_z); end
 p.e2_mode = 0;
 [x0, ws, info] = mg_equilibrium(p);

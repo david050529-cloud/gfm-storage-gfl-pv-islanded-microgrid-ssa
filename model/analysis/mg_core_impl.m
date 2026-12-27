@@ -101,6 +101,11 @@ if numel(par) >= k + NB + 2
     Vdc_e2  = par(k+NB+1);
     fc_e2   = par(k+NB+2);
 end
+% 电容电流比例有源阻尼（旧版 par 无此参数时默认关闭）
+k_ad = 0;
+if numel(par) >= k + NB + 3
+    k_ad = par(k+NB+3);
+end
 
 % ---------------- 布局 ----------------
 Lg  = 14 + eps_wh + 2*eps_d;
@@ -188,6 +193,12 @@ for g = 1:m
     % ---- 电流内环 PI + 电压前馈 + 电感交叉解耦 ----
     vid_cmd = Kpig*eid + Kiig*xid + g_ff*vcd - g_dec*om*L1*iLq;
     viq_cmd = Kpig*eiq + Kiig*xiq + g_ff*vcq + g_dec*om*L1*iLd;
+    % ---- 可选：电容电流比例反馈有源阻尼（虚拟电阻与 Cf 串联）----
+    % i_C = i_L - i_o（本地 dq），对调制电压施加 -k_ad*i_C。
+    if k_ad ~= 0
+        vid_cmd = vid_cmd - k_ad*(iLd - iod);
+        viq_cmd = viq_cmd - k_ad*(iLq - ioq);
+    end
     if eps_d > 0.5
         xtd = x(vgB+11); xtq = x(vgB+12);
         dx(vgB+11) = (-xtd + vid_cmd)/(Td/2);
@@ -282,6 +293,11 @@ for j = 1:n
     % ---- 电流内环 PI + 电容电压前馈 + 电感交叉解耦 ----
     vid_cmd = Kpip*eid + Kiip*xid + g_ffp*vcd - g_decp*wpl*L1*iLq;
     viq_cmd = Kpip*eiq + Kiip*xiq + g_ffp*vcq + g_decp*wpl*L1*iLd;
+    % ---- 可选：电容电流比例反馈有源阻尼 ----
+    if k_ad ~= 0
+        vid_cmd = vid_cmd - k_ad*(iLd - iod);
+        viq_cmd = viq_cmd - k_ad*(iLq - ioq);
+    end
     if eps_d > 0.5
         xtd = x(off+11); xtq = x(off+12);
         dx(off+11) = (-xtd + vid_cmd)/(Td/2);

@@ -1,6 +1,9 @@
 function [W, detv, w] = mg_p5_winding(S, mode, wgrid)
-%MG_P5_WINDING  广义 Nyquist：det(I-L(jw)) 沿正虚轴的辐角变化 → RHP 零点数。
-%   W = Δarg / π；对实数系统负频率共轭，总绕数 = W（RHP 零点数，含重数）。
+%MG_P5_WINDING  广义 Nyquist：det(I-L(jw)) 沿正虚轴的辐角变化。
+%   对实系数系统、沿 ω:0→+∞ 的路径，W = Δarg / π = P - Z，
+%   其中 P 为开环子系统（源侧 A_s 与各 GFL 块 A_pj）的 RHP 极点总数，
+%   Z 为闭环（修正/传统返回比对应的特征方程）RHP 零点总数。
+%   因此必须另行校验 P：仅当 P=0 时才有 Z=-W。本函数只返回 W。
 %   mode = 'corr'（修正返回比，含 Y_w/H_s）或 'trad'（传统固定 SRF，仅 Y_v）。
 %   要求开环 L 无 RHP 极点（已由 source/GFL 子模型稳定性保证）。
 if nargin < 2 || isempty(mode), mode = 'corr'; end

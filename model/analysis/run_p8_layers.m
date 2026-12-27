@@ -105,52 +105,10 @@ fprintf('  %-22s f=%.3f z=%.4f (eig %.3f/%.4f)\n','load_step_F2_nominal',fh,zh,R
 Tm = cell2table(rowsM,'VariableNames',{'condition','f_ident_Hz','zeta_ident','sigma_ident','f_eig_Hz','zeta_eig'});
 writetable(Tm, fullfile(resdir,'p8_prony_multicondition.csv'));
 
-%% ============ 4. E2-lite 开关级：小扰动平均值/纹波 ============
-fprintf('\n[P8-4] E2-lite switching model small load step...\n');
-% 从工作区/重新构建读取 E2 参数
-if ~exist('pE2','var')
-    outE2 = build_simulink_model('base', struct('name','base_version2_E2_lite','eps_d',0,'e2_mode',1,'stop_time','0.05','fixed_step',2e-6,'log_ts',1e-5,'quiet',true));
-    pE2 = outE2.p; xE2 = outE2.x0;
-end
-u0 = [1;1;0;0]; u1 = u0; u1(1) = 1+dLoad;
-tsE = timeseries([u0';u0';u1'], [0; 0.099999; 0.10]);
-tic; SE2step = mg_sim_run('base_version2_E2_lite', pE2, xE2, tsE, 0.35, 2e-5); toc
-tic; SE2base = mg_sim_run('base_version2_E2_lite', pE2, xE2, timeseries([u0';u0'],[0;1]), 0.35, 2e-5); toc
-fprintf('E2-lite: finite=%d; Pg ripple last10ms: step %.1f W / base %.1f W; Vbus ripple last10ms step %.2f V / base %.2f V\n', ...
-    all(isfinite(SE2step.Y(:))), max(SE2step.Y(1,end-500:end))-min(SE2step.Y(1,end-500:end)), ...
-    max(SE2base.Y(1,end-500:end))-min(SE2base.Y(1,end-500:end)), ...
-    max(SE2step.Y(7,end-500:end))-min(SE2step.Y(7,end-500:end)), max(SE2base.Y(7,end-500:end))-min(SE2base.Y(7,end-500:end)));
-% 用载波周期滑动平均看工频/慢变量均值；比较阶跃前后 GFM omega 均值变化
-PgAvgS = movmean(SE2step.Y(1,:),5); PgAvgB = movmean(SE2base.Y(1,:),5);
-preS = mean(SE2step.Y(3,1:2000))/(2*pi); postS = mean(SE2step.Y(3,end-2000:end))/(2*pi);
-preB = mean(SE2base.Y(3,1:2000))/(2*pi); postB = mean(SE2base.Y(3,end-2000:end))/(2*pi);
-dOmegaStep = (postS-preS)*1e3; dOmegaBase = (postB-preB)*1e3;
-fprintf('E2 omega_g mean: step %.6f->%.6f Hz (delta %.3f mHz); base %.6f->%.6f (drift %.3f mHz)\n', ...
-    preS, postS, dOmegaStep, preB, postB, dOmegaBase);
-PgShift = mean(PgAvgS(end-500:end))-mean(PgAvgS(1:2000));
-PgShiftB = mean(PgAvgB(end-500:end))-mean(PgAvgB(1:2000));
-fprintf('E2 Pg mean shift (step run) %.1f W; base drift %.1f W; F1 predicted +%.1f W\n', PgShift, PgShiftB, PgShiftF1);
-% 保存 E2 性能指标
-TE2 = table(dOmegaStep, dOmegaBase, ...
-    max(SE2step.Y(1,end-500:end))-min(SE2step.Y(1,end-500:end)), ...
-    max(SE2base.Y(1,end-500:end))-min(SE2base.Y(1,end-500:end)), ...
-    max(SE2step.Y(7,end-500:end))-min(SE2step.Y(7,end-500:end)), ...
-    PgShift, PgShiftB, PgShiftF1, 'VariableNames', {'dOmegaStep_mHz','dOmegaBase_drift_mHz','Pg_ripple_step_W','Pg_ripple_base_W','Vbus_ripple_V','Pg_shift_step_W','Pg_shift_base_drift_W','Pg_shift_F1_pred_W'});
-writetable(TE2, fullfile(resdir,'p8_E2_lite_metrics.csv'));
-tE = SE2step.t; Pg_step = SE2step.Y(1,:); Pg_base = SE2base.Y(1,:);
-omega_step = SE2step.Y(3,:); omega_base = SE2base.Y(3,:); Vbus_step = SE2step.Y(7,:);
-save(fullfile(resdir,'p8_E2_lite_data.mat'),'TE2','tE','Pg_step','Pg_base','omega_step','omega_base','Vbus_step','-v7.3');
-
-% E2 波形图（截取 0.1–0.25 s；原始与载波平均）
-fig = figure('Visible','off','Color','w','Position',[80 60 1050 680]);
-t = SE2step.t; mask = t>=0.10 & t<=0.25;
-ax1 = subplot(2,1,1); plot(ax1, t(mask), SE2step.Y(1,mask)/1e3, 'LineWidth',0.8); hold(ax1,'on');
-plot(ax1, t(mask), PgAvgS(mask)/1e3, 'r-', 'LineWidth',1.3);
-ylabel(ax1,'P_g / kW'); title(ax1,'E2-lite（10 kHz SPWM 理想开关，V_{dc}=800 V）：+0.2% 负荷阶跃后 Pg（蓝：瞬时；红：载波周期平均）');
-grid(ax1,'on'); legend(ax1,'瞬时 P_g','载波周期平均','Location','northeast'); style_axes(ax1);
-ax2 = subplot(2,1,2); plot(ax2, t(mask), (SE2step.Y(3,mask)/(2*pi)-50)*1e3, 'LineWidth',1.1);
-xlabel(ax2,'t / s'); ylabel(ax2,'f_{GFM}-50 / mHz'); title(ax2,'GFM 内频率（阶跃后静态下降 ≈0.688 mHz，与 F1/F2 一致）'); grid(ax2,'on'); style_axes(ax2);
-exportgraphics(fig, fullfile(figdir,'fig_p8_E2_lite_step.png'), 'Resolution', 180); close(fig);
+%% ============ 4. E2-lite 改进版（由独立脚本执行） ============
+fprintf('\n[P8-4] E2-lite 开关级验证已升级为 run_p10_E2_improved.m：\n');
+fprintf('        0.70 s 预稳态 + 3%% 负荷阶跃 + 100 us 开关周期同步平均 + GFM 频率 Prony。\n');
+fprintf('        旧的 0.2%%/0.35 s 小阶跃指标保留在 p8_E2_lite_*.csv 作为历史对照。\n');
 
 fprintf('P8 layers done.\n');
 end

@@ -1,0 +1,4 @@
+case,W_corr,P_source_RHP,P_gfl_RHP,P_openloop_RHP,Z_from_PminusW,Z_expected_npos_full,match
+base_nominal,-2.46481968792368e-07,0,0,0,2.46481968792368e-07,0,1
+base_pll300,-2.0000000445587,0,0,0,2.0000000445587,2,1
+extension_nominal,-2.32447422957275e-06,0,0,0,2.32447422957275e-06,0,1

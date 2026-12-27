@@ -1,7 +1,7 @@
 # 孤岛 GFM-ESS / GFL-PV 微电网 V2 建模与实验代码
 
 本目录是 V2.2 技术路线（`../稳定性判据/gfm_gfl_v2_2.md`）的 F 层/ E1a 层实现与实验复现代码。
-详细结果、公式说明与未完成项见 **[建模与实验报告.md](建模与实验报告.md)**。
+详细结果、公式说明与未完成项见 **[建模与实验报告.md](建模与实验报告.md)**；模型/口径/状态的统一清单见 **[模型与实验总台账.md](模型与实验总台账.md)**；针对不足问题报告的逐项整改见 **[不足问题改进实施报告.md](不足问题改进实施报告.md)**。
 
 ## 目录
 
@@ -66,7 +66,14 @@ out = sim(in);                        % out.log_x / out.log_y 为 Array 格式
 | extension_2gfm_3gfl_F0 | 14 | 10 | 74 | m=2, n=3, NB=3, NL=2 |
 | **extension_2gfm_3gfl_F1** | **15** | **10** | **76** | 推荐扩展 |
 | extension_2gfm_3gfl_F2 | 17 | 12 | 86 | 含 Td=150 µs Padé |
-| （扩展 F3 仅 F 层） | 17 | 14 | 92 | 未生成 .slx |
+| extension_2gfm_3gfl_F3 | 17 | 14 | 92 | F2 + GFL 直流电压环，已生成 `.slx` |
+
+其他 V2 模型（2026-12-27 整改后）：
+- `base-model/base_version2_E2_lite.slx`：29 阶平均值 + 理想三相两电平 SPWM（Vdc=800 V、fc=10 kHz、固定步长 2 µs、默认停机 1.35 s；无直流电容/死区/限流）。
+- `base-model/independent_1gfm_1gfl_simscape.slx`：1 GFM + 1 GFL 单母线 Simscape 物理 R/L/C 对照模型，独立 abc/dq 控制器，不调用 `mg_core_impl` 积分。
+- `extension-model/extension_2gfm_3gfl_F1_opt.slx`、`_F2_opt.slx`：zrob3 改进鲁棒优化（k_ad=2 Ω、vset=1.07）。
+
+全部 12 个 V2 模型已通过 `model_check(["all"]) = healthy`；总清单见 [模型与实验总台账.md](模型与实验总台账.md)。
 
 ## 默认控制参数（节选）
 
@@ -88,12 +95,21 @@ out = sim(in);                        % out.log_x / out.log_y 为 Array 格式
 | `mg_cosim_objective.m`, `mg_cosim_robust_objective.m`, `mg_apply_z.m`, `run_p7_optimization_search.m`, `run_p7_optimization.m` | P7.5：9 参数协同优化（局部名义 + 8 工况鲁棒）、前后对比与稳定域边界（`p7_opt_*.csv`） |
 | `run_p8_layers.m` | P8：F0–F3 相对 F1 的频段误差矩阵、各层 E1a Prony、F1 多工况 Prony、E2-lite 开关级小阶跃验证（`p8_*.csv`, `fig_p8_E2_lite_step.png`） |
 
-新增/更新模型（均 `model_check(["all"]) = healthy`）：
-- `base-model/base_version2_E2_lite.slx`：E2-lite 理想三相两电平 SPWM 开关函数（Vdc=800 V、fc=10 kHz、固定步长 2 µs），用于开关纹波/静态均值验证；不含直流电容/死区/限流。
-- `extension-model/extension_2gfm_3gfl_F3.slx`：92 阶 F2+DVC。
-- `extension-model/extension_2gfm_3gfl_F1_opt.slx`、`_F2_opt.slx`：P7.5 鲁棒优化参数模型。
+## 针对《不足问题与改进建议报告》的整改（当前最终版）
 
-**已知限制**：E1b 以 F2/F3 平均值+Padé/DVC 近似，未独立实现采样保持/抗饱和 E1b；E2-lite 无完整直流侧/器件非线性；紧凑 SEMS 等效未实现（平衡截断需近全阶源侧，见进阶报告 §3.4）；C6/C7 大扰动/并离网未做。
+详细报告见 **[不足问题改进实施报告.md](不足问题改进实施报告.md)**。新增/更新内容：
+
+| 脚本/文件 | 内容 |
+|---|---|
+| `mg_cosim_robust_objective3.m`, `run_p12_optimization_search.m` | 新 9 工况鲁棒优化（加入 PV0.2、电压/频率/有源阻尼/惯量约束，k_ad=2 Ω、vset=1.07），输出 `p7_opt_ext_robust3.mat` |
+| `run_p9_highfreq.m`, `run_p9_opt_summary.m` | 全频段/高频 LCL、k_ad 扫掠、Padé 临界延时扫描；zrob3 参数/工况/边界汇总 |
+| `run_p10_E2_improved.m` | E2-lite 0.7 s 预稳态 + 3% 阶跃 + 100 µs 开关周期同步平均 + GFM 频率 Prony |
+| `ind_gfm_ctrl.m`, `ind_gfl_ctrl.m`, `ind_prepare.m`, `build_independent_simscape.m`, `run_independent_validation.m` | 独立 Simscape 物理电路（1 GFM+1 GFL）及跨平台校验 |
+| `run_p11_p1_checks.m`, `run_p11_mac_layers.m`, `run_p11_kjump.m` | 灵敏度排序、GNC W=P−Z/P=0 校验、参与因子 MAC（pMAC）配对、η_low(k) 跳变机理 |
+| `run_p12_monte_carlo.m`, `run_p12_loadstep.m` | 200 组 ±15% MC；10% 负荷阶跃基线/优化对比 |
+| `build_all_models.m` | 重新生成全部 12 个 V2 模型 |
+
+**已知限制（改进后仍保留）**：E1b 以 F2/F3 平均值+Padé/DVC 近似，未独立实现采样保持/限幅/抗饱和；精确 e^{-jωTd} 返回比替换未做（一阶 Padé 在 1455.6 Hz 相位误差 9.71°、2000 Hz 21.39°）；E2-lite 无完整直流侧/器件/死区/限流，且 Prony 对阶次/窗敏感；紧凑 SEMS 等效未完成；C6/C7/非线性 PV/并离网未做。新 zrob3 的临界延时约 191 µs（1.28×150 µs，基线 533 µs），是残余 P0 风险；10% 负荷阶跃下新方案 RoCoF/最低点比基线差（惯量代价）；见改进实施报告 §2.1、§2.6、§4。
 
 ## 复现完整结果
 
@@ -102,7 +118,7 @@ cd('D:\private\david\model\analysis');
 run_all;
 ```
 
-`run_all` 会重建 10 个平均值/优化模型与 1 个 E2-lite 模型（共 11 个 v2 `.slx`）、重跑基线/验证/P5/P6/P7/P8 扫描；完整结果写入 `results/` 与 `figures/`。P7.5 的两阶段 patternsearch 搜索较慢（约 5 分钟），已单独放入 `run_p7_optimization_search.m`；若 `results/p7_opt_ext_robust2.mat` 不存在，`run_all` 会跳过 P7.5 汇总。若只需快速检查：`run_baseline_analysis; run_simulink_validation;`。
+`run_all` 会自动调用 `build_all_models()` 重建 12 个 V2 `.slx`，重跑基线/验证/P5/P6/P7/P8 与全部整改实验；完整结果写入 `results/` 与 `figures/`。新优化搜索约 3 分钟，单独放在 `run_p12_optimization_search.m`（若 `results/p7_opt_ext_robust3.mat` 不存在，`run_all` 会跳过改进版汇总）。若只需快速检查：`run_baseline_analysis; run_simulink_validation;`。
 
 ## 环境
 
