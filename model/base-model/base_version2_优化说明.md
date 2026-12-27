@@ -1,7 +1,7 @@
 # base_version2：1 台 GFM-ESS + 1 台 GFL-PV 孤岛微电网模型（V2）
 
 依据 `../稳定性判据/gfm_gfl_v2_2.md` 的 F1/F2/F3 建模口径，在 `base_version1.slx` 基础上重建。
-详细公式、结果、实验与未完成项见 `../analysis/建模与实验报告.md`。
+详细公式、结果、实验与未完成项见 `../analysis/建模与实验报告.md`；P5/P6完善/P7/P8扩展见 `../analysis/P5_P6P7P8_进阶实验报告.md`。
 
 ## 文件
 
@@ -12,6 +12,7 @@
 | **`base_version2_F1.slx`** | **29** | **推荐基准**：VSG 洗出 + 虚拟阻抗 + 电压/电流双 PI + LCL；GFL SRF-PLL + 电流 PI + LCL + 恒功率电流指令 |
 | `base_version2_F2.slx` | 33 | F1 + 一阶 Padé 数字延时（Td=150 µs，dq 两轴各 1 状态/台） |
 | `base_version2_F3.slx` | 35 | F2 + GFL 直流电压环（v_dc、ξ_dc） |
+| `base_version2_E2_lite.slx` | 29 | E2-lite 理想三相两电平 SPWM 开关函数（Vdc=800 V、10 kHz、固定步长 2 µs；无直流电容/死区/限流），用于开关纹波/静态均值验证；默认 StopTime=0.05 s，可覆盖到 0.3 s |
 
 ## 相对 v1 的主要优化
 

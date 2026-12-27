@@ -1,0 +1,3 @@
+boundary,baseline_value,baseline_eta,optimized_value,optimized_eta,optimized_fpll_Hz
+GFM_share_lower_ext,16.0853652204331,0.1516266186859,1.48373744269422,0.0162185923331307,NaN
+PLL_upper_ext,139.324191114615,NaN,NaN,NaN,238.658423946881

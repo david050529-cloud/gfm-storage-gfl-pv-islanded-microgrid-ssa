@@ -75,6 +75,26 @@ out = sim(in);                        % out.log_x / out.log_y 为 Array 格式
 `D=3000, tau_wh=0.08, M=1273.24`；LCL `L1=1mH,R1=0.10Ω,Cf=50µF,L2=0.35mH,R2=0.05Ω`。
 **注意 `gamma_dec=0`**：在 2 GFM 扩展网络中取 1 会激发约 21 Hz 交互失稳（见报告 §6.8）；这是基于全阶特征值的设计选择，不是笔误。
 
+## 进阶实验（P5 / P6 完善 / P7 / P8 扩展）
+
+详细结果见 **[P5_P6P7P8_进阶实验报告.md](P5_P6P7P8_进阶实验报告.md)**。新增脚本与数据：
+
+| 脚本/文件 | 内容 |
+|---|---|
+| `mg_p5_build.m`, `mg_p5_tf.m`, `mg_p5_winding.m`, `mg_p5_eigerr.m`, `mg_coupling_index.m` | P5 设备/网络端口子模型、Y_ω、Z_s/H_s、返回比、广义 Nyquist 绕数、频段误差、模态耦合指标 ρ |
+| `run_p5_impedance.m` | P5：修正 vs 传统 SRF vs 全阶、增广 GNC、临界边界对比、解耦适用域（`p5_*.csv`, `fig_p5_*.png`） |
+| `mg_modify_param.m`, `run_p6_enhancements.m` | P6 完善：灵敏度排序、PLL/GFM 边界随线路阻抗延拓、工程裕度、Lv×Rv 二维图（`p6_*.csv`, `fig_p6_*.png`） |
+| `mg_schur_reduce.m`, `mg_sems_reduce.m`, `run_p7_reduction.m` | P7：Schur r=4 降阶、四阶 Routh-Hurwitz 显式判据、共模/差模、SEMS 两子系统平衡截断（`p7_*.csv`） |
+| `mg_cosim_objective.m`, `mg_cosim_robust_objective.m`, `mg_apply_z.m`, `run_p7_optimization_search.m`, `run_p7_optimization.m` | P7.5：9 参数协同优化（局部名义 + 8 工况鲁棒）、前后对比与稳定域边界（`p7_opt_*.csv`） |
+| `run_p8_layers.m` | P8：F0–F3 相对 F1 的频段误差矩阵、各层 E1a Prony、F1 多工况 Prony、E2-lite 开关级小阶跃验证（`p8_*.csv`, `fig_p8_E2_lite_step.png`） |
+
+新增/更新模型（均 `model_check(["all"]) = healthy`）：
+- `base-model/base_version2_E2_lite.slx`：E2-lite 理想三相两电平 SPWM 开关函数（Vdc=800 V、fc=10 kHz、固定步长 2 µs），用于开关纹波/静态均值验证；不含直流电容/死区/限流。
+- `extension-model/extension_2gfm_3gfl_F3.slx`：92 阶 F2+DVC。
+- `extension-model/extension_2gfm_3gfl_F1_opt.slx`、`_F2_opt.slx`：P7.5 鲁棒优化参数模型。
+
+**已知限制**：E1b 以 F2/F3 平均值+Padé/DVC 近似，未独立实现采样保持/抗饱和 E1b；E2-lite 无完整直流侧/器件非线性；紧凑 SEMS 等效未实现（平衡截断需近全阶源侧，见进阶报告 §3.4）；C6/C7 大扰动/并离网未做。
+
 ## 复现完整结果
 
 ```matlab
@@ -82,8 +102,7 @@ cd('D:\private\david\model\analysis');
 run_all;
 ```
 
-`run_all` 会重建 7 个 `.slx`、重跑仿真与全部扫描；完整结果写入 `results/` 与 `figures/`。
-若只需快速检查：`run_baseline_analysis; run_simulink_validation;`。
+`run_all` 会重建 10 个平均值/优化模型与 1 个 E2-lite 模型（共 11 个 v2 `.slx`）、重跑基线/验证/P5/P6/P7/P8 扫描；完整结果写入 `results/` 与 `figures/`。P7.5 的两阶段 patternsearch 搜索较慢（约 5 分钟），已单独放入 `run_p7_optimization_search.m`；若 `results/p7_opt_ext_robust2.mat` 不存在，`run_all` 会跳过 P7.5 汇总。若只需快速检查：`run_baseline_analysis; run_simulink_validation;`。
 
 ## 环境
 

@@ -20,6 +20,7 @@ if nargin < 1, kind = 'base'; end
 if nargin < 2, opts = struct(); end
 
 def = struct('name','', 'folder','', 'eps_wh',1, 'eps_d',0, 'eps_dc',0, ...
+    'e2_mode',0, 'Vdc_e2',800, 'fc_e2',[], 'opt_z',[], ...
     'log_ts',2e-4, 'fixed_step',1e-5, 'stop_time','2', 'save',true, 'quiet',false);
 fn = fieldnames(def);
 for i = 1:numel(fn)
@@ -46,12 +47,18 @@ mdlfull = fullfile(opts.folder, [mdl '.slx']);
 if ~isfolder(opts.folder), mkdir(opts.folder); end
 
 % ---------- 参数、平衡点 ----------
-p = mg_default_params(kind, 'eps_wh', opts.eps_wh, 'eps_d', opts.eps_d, 'eps_dc', opts.eps_dc);
+% E2 开关模型的平衡点用平均模型（e2_mode=0）求，再在切换 RHS 中从该平均平衡点启动
+p = mg_default_params(kind, 'eps_wh', opts.eps_wh, 'eps_d', opts.eps_d, 'eps_dc', opts.eps_dc, ...
+    'Vdc_e2', opts.Vdc_e2);
+if ~isempty(opts.fc_e2), p.fc_e2 = opts.fc_e2; end
+if ~isempty(opts.opt_z), p = mg_apply_z(p, opts.opt_z); end
+p.e2_mode = 0;
 [x0, ws, info] = mg_equilibrium(p);
 if info.exitflag < 1 || info.residual_inf > 1e-6
     error('build_simulink_model:eq','平衡点不收敛: res=%g exit=%d', info.residual_inf, info.exitflag);
 end
-p = info.p; par = mg_pack(p);
+p = info.p; p.e2_mode = opts.e2_mode;
+par = mg_pack(p);
 u0 = [1; 1; zeros(p.m+p.n,1)];
 N = numel(x0);
 if ~opts.quiet

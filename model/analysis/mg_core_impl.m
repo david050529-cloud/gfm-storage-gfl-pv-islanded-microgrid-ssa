@@ -94,6 +94,13 @@ Pcpl    = par(k:k+NB-1);         k = k + NB;
 Qcpl    = par(k:k+NB-1);         k = k + NB;
 tauL    = par(k:k+NB-1);         k = k + NB;
 cplflag = par(k:k+NB-1);
+% E2 开关级附加开关（旧版 par 无此三项时默认关闭，兼容已生成模型）
+e2_mode = 0; Vdc_e2 = 800; fc_e2 = 1e4;
+if numel(par) >= k + NB + 2
+    e2_mode = par(k+NB);
+    Vdc_e2  = par(k+NB+1);
+    fc_e2   = par(k+NB+2);
+end
 
 % ---------------- 布局 ----------------
 Lg  = 14 + eps_wh + 2*eps_d;
@@ -191,6 +198,10 @@ for g = 1:m
         vid = vid_cmd;
         viq = viq_cmd;
     end
+    % E2：理想三相两电平桥 PWM 开关函数（把平均桥臂电压换成实际开关线电压的 dq 分量）
+    if e2_mode > 0.5
+        [vid, viq] = pwm_sw(vid, viq, ws*t + delta, t, Vdc_e2, fc_e2);
+    end
 
     % ---- LCL 滤波器（本地轴系，角速度 omega_g）----
     dx(vgB+5) = (vid - vcd - R1*iLd + om*L1*iLq)/L1;
@@ -280,6 +291,9 @@ for j = 1:n
     else
         vid = vid_cmd;
         viq = viq_cmd;
+    end
+    if e2_mode > 0.5
+        [vid, viq] = pwm_sw(vid, viq, ws*t + delta, t, Vdc_e2, fc_e2);
     end
 
     % ---- LCL（PLL 轴系，角速度 omega_pll）----
@@ -378,4 +392,24 @@ end
 
 y = [Pg; Qg; wg; Ppv; Qpv; wpl_arr; Vbus; fbus; Prl_out; Qrl_out];
 
+end
+
+function [vd, vq] = pwm_sw(vdref, vqref, theta, t, Vdc, fc)
+%PWM_SW  三相两电平桥（SPWM，三角载波）理想开关函数的 dq 平均提取。
+%   输入为本地 dq 电压参考（相电压峰值）；输出为开关线电压经同一 Park 变换后的 dq 电压。
+%   不含死区、器件压降、直流纹波；用于 E2-lite 开关纹波/离散效应研究。
+c = cos(theta); s = sin(theta);
+va_ref = vdref*c - vqref*s;
+vb_ref = vdref*cos(theta-2*pi/3) - vqref*sin(theta-2*pi/3);
+vc_ref = vdref*cos(theta+2*pi/3) - vqref*sin(theta+2*pi/3);
+ph = fc*t - floor(fc*t);
+tri = 4*abs(ph-0.5) - 1;             % [-1,1] 三角载波
+h = Vdc/2;
+sa = 2*(va_ref > h*tri) - 1;
+sb = 2*(vb_ref > h*tri) - 1;
+sc = 2*(vc_ref > h*tri) - 1;
+v0 = (sa + sb + sc)/3;
+van = h*(sa - v0); vbn = h*(sb - v0); vcn = h*(sc - v0);
+vd = (2/3)*(van*cos(theta) + vbn*cos(theta-2*pi/3) + vcn*cos(theta+2*pi/3));
+vq = (2/3)*(-van*sin(theta) - vbn*sin(theta-2*pi/3) - vcn*sin(theta+2*pi/3));
 end

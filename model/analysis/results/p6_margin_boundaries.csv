@@ -1,0 +1,6 @@
+model,boundary,value,note
+base,PLL_low_alpha_minus1_Hz,0.309625505641268,"engineering margin; not a Hopf crossing"
+base,PLL_low_Hopf,NaN,"not found: stable down to 0.02 Hz, alpha->0-"
+extension,PLL_low_alpha_minus1_Hz,0.371677243021003,"engineering margin; not a Hopf crossing"
+extension,PLL_low_Hopf,NaN,"not found: stable down to 0.02 Hz, alpha->0-"
+extension,GFM_high_alpha_minus1,0.954624096741229,"engineering margin at Sg=1893.4 kVA; no strict Hopf upper bound"
