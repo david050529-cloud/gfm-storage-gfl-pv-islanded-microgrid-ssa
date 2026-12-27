@@ -1,0 +1,4 @@
+case,f_critical_Hz,boundary_type,f_min_scanned_Hz
+base_F1,275.394832251522,upper Hopf,0.02
+ext_F1,139.324191114615,upper Hopf,0.02
+ext_F2,151.613107182929,upper Hopf,0.02

@@ -1,0 +1,92 @@
+# 孤岛 GFM-ESS / GFL-PV 微电网 V2 建模与实验代码
+
+本目录是 V2.2 技术路线（`../稳定性判据/gfm_gfl_v2_2.md`）的 F 层/ E1a 层实现与实验复现代码。
+详细结果、公式说明与未完成项见 **[建模与实验报告.md](建模与实验报告.md)**。
+
+## 目录
+
+| 路径 | 内容 |
+|---|---|
+| `mg_default_params.m` | P0 参数台账（`'base'` 1 GFM + 1 GFL；`'extension'` 2 GFM + 3 GFL 三母线辐射网） |
+| `mg_core_impl.m` | 全阶非线性 RHS（F 层与 Simulink 内嵌 RHS 的唯一来源） |
+| `mg_pack.m`, `mg_layout.m` | 参数向量打包；状态索引/标签/数值尺度 |
+| `mg_init_guess.m`, `mg_equilibrium.m` | 平启动初值与平衡点（含 ω_s、坐标规范） |
+| `mg_jacobian.m`, `mg_jac_check.m`, `mg_eigs.m` | 复步/中心差分 Jacobian、独立校核、特征值与参与因子 |
+| `mg_probe.m`, `mg_lin_model.m`, `mg_sim_run.m` | 一步分析；线性化 A,B,C,D；Simulink 批量运行封装 |
+| `build_simulink_model.m` | 由 `mg_core_impl.m` 自动生成 `.slx`（RHS 代码内嵌到 MATLAB Function） |
+| `run_baseline_analysis.m` | P0–P4：F0/F1/F2/F3 平衡点、Jacobian 校核、全阶模态、极点图/参与因子图 |
+| `run_simulink_validation.m` | P8/E1a：Simulink vs 线性化、Prony 辨识、F0–F3 对照、PV 双向、扩展 F1/F2 |
+| `run_sensitivity_core.m` | P6：洗出 D/τ_wh、PLL 带宽与 Hopf 上边界、PV 比例双向、GFM 容量占比边界 |
+| `run_sensitivity_extra.m` | P6：CPL、PV×CPL 二维、线路阻抗/RX、虚拟阻抗、数字延时 Td、电感解耦 γ_dec |
+| `run_gfm_share_plot.m` | 由 `sweep_gfm_share.csv` 重算 GFM 占比下边界并重绘图 |
+| `run_all.m` | 一键重建模型 + 复现全部结果（约数分钟，需 MATLAB 工具箱） |
+| `results/` | `baseline_summary.csv`、`modes_*.csv`、`sweep_*.csv`、`validation_*.csv`、`*.mat` |
+| `figures/` | 20 张结果图（极点、参与因子、各扫描、EMT 对照） |
+
+## 快速开始
+
+```matlab
+cd('D:\private\david\model\analysis');
+addpath(pwd);
+
+% 1) 平衡点与特征值（以基准 F1 为例）
+p = mg_default_params('base');          % 'extension' 为扩展模型
+[x0, ws, info] = mg_equilibrium(p);     % info.p 为含 ω_s 的参数结构体
+R = mg_eigs(info.p, x0);                % R.lam / R.zeta / R.freq / R.pf / R.labels
+disp(table(R.lam, R.zeta, R.freq));      % 含 1 个坐标规范零模
+
+% 2) 运行已交付的 Simulink 模型（+0.2% 负荷导纳阶跃）
+u0 = info.u0; u1 = u0; u1(1) = 1.002;
+ut = timeseries([u0'; u0'; u1'], [0; 0.049999; 0.05]);
+S = mg_sim_run('base_version2_F1', info.p, x0, ut, 1.2, 2e-4);
+% S.X: N×Nt 状态, S.Y: ny×Nt 输出, S.t: 时间
+
+% 3) 重建模型（可选）
+build_simulink_model('base', struct('name','base_version2_F1','eps_d',0,'stop_time','2'));
+```
+
+Simulink 模型工作区变量：`parvec`（参数向量）、`x0`（平衡点初值）、`u_ts`（From Workspace 输入，默认常值 u₀）、`log_ts`（To Workspace 采样周期，默认 2e-4 s）。
+用 `Simulink.SimulationInput` 可覆盖，例如：
+
+```matlab
+in = Simulink.SimulationInput('base_version2_F1');
+in = in.setModelParameter('StopTime','1.2');
+in = in.setVariable('u_ts', ut, 'Workspace', 'base_version2_F1');
+out = sim(in);                        % out.log_x / out.log_y 为 Array 格式
+```
+
+## 模型开关与阶数
+
+| 模型 | GFM 状态/台 | GFL 状态/台 | 总阶数 | 说明 |
+|---|---:|---:|---:|---|
+| base_version2_F0 | 14 | 10 | 28 | 无洗出（D 与 m 共线） |
+| **base_version2_F1** | **15** | **10** | **29** | 推荐基准；洗出 + 虚拟阻抗 + 双 PI + LCL |
+| base_version2_F2 | 17 | 12 | 33 | F1 + 一阶 Padé（Td=150 µs，dq 两轴各 +1） |
+| base_version2_F3 | 17 | 14 | 35 | F2 + GFL 直流电压环（v_dc, ξ_dc） |
+| extension_2gfm_3gfl_F0 | 14 | 10 | 74 | m=2, n=3, NB=3, NL=2 |
+| **extension_2gfm_3gfl_F1** | **15** | **10** | **76** | 推荐扩展 |
+| extension_2gfm_3gfl_F2 | 17 | 12 | 86 | 含 Td=150 µs Padé |
+| （扩展 F3 仅 F 层） | 17 | 14 | 92 | 未生成 .slx |
+
+## 默认控制参数（节选）
+
+`Kpvg=0.10, Kivg=20, Kpig=2.0, Kiig=600, gamma_iff=gamma_cdec=gamma_ff=1, gamma_dec=0`；
+`Kp_pll=0.2177, Ki_pll=11.62, Kpip=2.0, Kiip=1500, gamma_ffp=gamma_decp=1`；
+`D=3000, tau_wh=0.08, M=1273.24`；LCL `L1=1mH,R1=0.10Ω,Cf=50µF,L2=0.35mH,R2=0.05Ω`。
+**注意 `gamma_dec=0`**：在 2 GFM 扩展网络中取 1 会激发约 21 Hz 交互失稳（见报告 §6.8）；这是基于全阶特征值的设计选择，不是笔误。
+
+## 复现完整结果
+
+```matlab
+cd('D:\private\david\model\analysis');
+run_all;
+```
+
+`run_all` 会重建 7 个 `.slx`、重跑仿真与全部扫描；完整结果写入 `results/` 与 `figures/`。
+若只需快速检查：`run_baseline_analysis; run_simulink_validation;`。
+
+## 环境
+
+- MATLAB R2027a Prerelease (27.1) / Simulink 27.1（本次验证环境）
+- Optimization Toolbox（fsolve）、Control System Toolbox（ss/lsim）、Signal Processing Toolbox（prony, butter, filtfilt）
+- 所有计算均为 SI 单位、峰值不变空间矢量；详细公式、参数与结果解释见 [建模与实验报告.md](建模与实验报告.md)。

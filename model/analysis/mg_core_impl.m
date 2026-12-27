@@ -1,0 +1,381 @@
+function [dx, y] = mg_core_impl(x, t, par, u)
+%MG_CORE_IMPL  孤岛 GFM-ESS + GFL-PV 微电网全阶非线性平均值模型（F 层 / E1a 共用）
+%
+%   [dx, y] = mg_core_impl(x, t, par, u)
+%
+%   状态向量 x 的排列顺序（每台设备内部顺序固定，开关只改变长度）：
+%     GFM g (Lg = 14 + eps_wh + 2*eps_d):
+%       [delta_g, omega_g, P_f, Q_f, (x_wh), xi_vd, xi_vq, xi_id, xi_iq,
+%        i_Ld, i_Lq, v_cd, v_cq, i_od, i_oq, (x_td, x_tq)]
+%     GFL p (Lp = 10 + 2*eps_d + 2*eps_dc):
+%       [delta_p, xi_pll, xi_id, xi_iq,
+%        i_Ld, i_Lq, v_cd, v_cq, i_od, i_oq, (x_td,x_tq), (v_dc, xi_dc)]
+%     母线 k: [v_bd, v_bq]         (公共轴系)
+%     线路 l: [i_ld, i_lq]         (公共轴系，首端 a -> 末端 b)
+%     负荷 z: [i_RLd, i_RLq]       (RL 负荷，每母线一条)
+%     若 cplflag(z)>0: [i_CPLd, i_CPLq]  (一阶 CPL 电流响应)
+%
+%   输入扰动 u (长度 2+m+n)：
+%     u(1) 负荷导纳缩放系数（1=额定）；u(2) 光伏出力缩放；
+%     u(3..2+m)  各 GFM 的 P0 增扰 [W]；
+%     u(3+m..2+m+n) 各 GFL 的 PV 功率增扰 [W]。
+%
+%   t 不参与自治动力学，仅为 Simulink MATLAB Function 端口兼容保留。
+%   参数顺序必须与 mg_pack.m 一致。
+
+%#codegen
+
+% ---------------- 标量参数解包 ----------------
+w0       = par(1);
+ws       = par(2);
+V0       = par(3);
+M        = par(4);
+D        = par(5);
+m_droop  = par(6);
+tau_wh   = par(7);
+tau_P    = par(8);
+tau_Q    = par(9);
+n_q      = par(10);
+Rv       = par(11);
+Lv       = par(12);
+Kpvg     = par(13);
+Kivg     = par(14);
+Kpig     = par(15);
+Kiig     = par(16);
+g_iff    = par(17);
+g_cdec   = par(18);
+g_ff     = par(19);
+g_dec    = par(20);
+L1       = par(21);
+R1       = par(22);
+Cf       = par(23);
+L2       = par(24);
+R2       = par(25);
+Kppll    = par(26);
+Kipll    = par(27);
+Kpip     = par(28);
+Kiip     = par(29);
+g_ffp    = par(30);
+g_decp   = par(31);
+Td       = par(32);
+eps_wh   = par(33);
+eps_d    = par(34);
+eps_dc   = par(35);
+Cdc      = par(36);
+Vdc_ref  = par(37);
+Kp_dc    = par(38);
+Ki_dc    = par(39);
+Ploss_dc = par(40);
+pv_mode  = par(41);
+iref_d   = par(42);
+iref_q   = par(43);
+% ==== CODEGEN_CONSTANTS_BEGIN ====
+m  = par(44);
+n  = par(45);
+NB = par(46);
+NL = par(47);
+% ==== CODEGEN_CONSTANTS_END ====
+
+k = 48;
+bus_gfm = par(k:k+m-1);          k = k + m;
+bus_gfl = par(k:k+n-1);          k = k + n;
+P0      = par(k:k+m-1);          k = k + m;
+Q0      = par(k:k+m-1);          k = k + m;
+Pp      = par(k:k+n-1);          k = k + n;
+Qp      = par(k:k+n-1);          k = k + n;
+Cb      = par(k:k+NB-1);         k = k + NB;
+Rline   = par(k:k+NL-1);         k = k + NL;
+Lline   = par(k:k+NL-1);         k = k + NL;
+lf      = par(k:k+NL-1);         k = k + NL;
+lt      = par(k:k+NL-1);         k = k + NL;
+RL      = par(k:k+NB-1);         k = k + NB;
+LL      = par(k:k+NB-1);         k = k + NB;
+Pcpl    = par(k:k+NB-1);         k = k + NB;
+Qcpl    = par(k:k+NB-1);         k = k + NB;
+tauL    = par(k:k+NB-1);         k = k + NB;
+cplflag = par(k:k+NB-1);
+
+% ---------------- 布局 ----------------
+Lg  = 14 + eps_wh + 2*eps_d;
+Lp  = 10 + 2*eps_d + 2*eps_dc;
+b0  = m*Lg + n*Lp;                % 母线状态的 0 基偏移
+l0  = b0 + 2*NB;
+r0  = l0 + 2*NL;
+c0  = r0 + 2*NB;
+ncpl = sum(cplflag);
+N   = c0 + 2*ncpl;
+
+dx   = zeros(N,1);
+injd = zeros(NB,1);
+injq = zeros(NB,1);
+
+Pg  = zeros(m,1); Qg = zeros(m,1); wg = zeros(m,1);
+Ppv = zeros(n,1); Qpv = zeros(n,1); wpl_arr = zeros(n,1);
+Prl_out = zeros(NB,1); Qrl_out = zeros(NB,1);
+
+% =====================================================================
+%  GFM-ESS：VSG(洗出) + Q-V 下垂 + 虚拟阻抗 + 电压/电流 PI + LCL
+% =====================================================================
+for g = 1:m
+    off = (g-1)*Lg;
+    ib  = bus_gfm(g);
+    vb  = b0 + 2*(ib-1);
+    vgB = off + 4 + eps_wh;      % 最后一个偏移对应 x_wh；其后为 xi_v
+
+    delta = x(off+1);
+    om    = x(off+2);
+    Pf    = x(off+3);
+    Qf    = x(off+4);
+    if eps_wh > 0.5
+        xwh = x(off+5);
+    else
+        xwh = 0;
+    end
+    xvd = x(vgB+1); xvq = x(vgB+2);
+    xid = x(vgB+3); xiq = x(vgB+4);
+    iLd = x(vgB+5); iLq = x(vgB+6);
+    vcd = x(vgB+7); vcq = x(vgB+8);
+    iod = x(vgB+9); ioq = x(vgB+10);
+
+    vbd = x(vb+1); vbq = x(vb+2);
+    c = cos(delta); s = sin(delta);
+    % 公共轴系母线电压旋到 GFM 本地轴系: v_b^g = e^{-j delta} v_b^c
+    vbgd =  c*vbd + s*vbq;
+    vbgq = -s*vbd + c*vbq;
+
+    % ---- 功率测量（变流器输出端口 v_c 与 i_o）----
+    pg = 1.5*(vcd*iod + vcq*ioq);
+    qg = 1.5*(vcq*iod - vcd*ioq);
+    dx(off+3) = (pg - Pf)/tau_P;
+    dx(off+4) = (qg - Qf)/tau_Q;
+
+    % ---- 角度/频率、VSG 摇摆 + 洗出瞬态阻尼 ----
+    dx(off+1) = om - ws;
+    dw = om - w0;
+    if eps_wh > 0.5
+        dx(off+5) = (dw - xwh)/tau_wh;
+        dtran = dw - xwh;
+    else
+        dtran = dw;
+    end
+    Peff = P0(g) + u(2+g);
+    dx(off+2) = (Peff - Pf - dw/m_droop - D*dtran)/M;
+
+    % ---- Q-V 下垂与静态虚拟阻抗（保留 omega_g L_v 乘积项）----
+    Vstar = V0 + n_q*(Q0(g) - Qf);
+    vcdv  = Vstar - Rv*iod + om*Lv*ioq;
+    vcqv  = -Rv*ioq - om*Lv*iod;
+    evd   = vcdv - vcd;
+    evq   = vcqv - vcq;
+    dx(vgB+1) = evd;
+    dx(vgB+2) = evq;
+
+    % ---- 电压外环 PI + 电流前馈 + 电容交叉解耦 ----
+    iLdref = Kpvg*evd + Kivg*xvd + g_iff*iod - g_cdec*om*Cf*vcq;
+    iLqref = Kpvg*evq + Kivg*xvq + g_iff*ioq + g_cdec*om*Cf*vcd;
+    eid = iLdref - iLd;
+    eiq = iLqref - iLq;
+    dx(vgB+3) = eid;
+    dx(vgB+4) = eiq;
+
+    % ---- 电流内环 PI + 电压前馈 + 电感交叉解耦 ----
+    vid_cmd = Kpig*eid + Kiig*xid + g_ff*vcd - g_dec*om*L1*iLq;
+    viq_cmd = Kpig*eiq + Kiig*xiq + g_ff*vcq + g_dec*om*L1*iLd;
+    if eps_d > 0.5
+        xtd = x(vgB+11); xtq = x(vgB+12);
+        dx(vgB+11) = (-xtd + vid_cmd)/(Td/2);
+        dx(vgB+12) = (-xtq + viq_cmd)/(Td/2);
+        vid = 2*xtd - vid_cmd;
+        viq = 2*xtq - viq_cmd;
+    else
+        vid = vid_cmd;
+        viq = viq_cmd;
+    end
+
+    % ---- LCL 滤波器（本地轴系，角速度 omega_g）----
+    dx(vgB+5) = (vid - vcd - R1*iLd + om*L1*iLq)/L1;
+    dx(vgB+6) = (viq - vcq - R1*iLq - om*L1*iLd)/L1;
+    dx(vgB+7) = (iLd - iod + om*Cf*vcq)/Cf;
+    dx(vgB+8) = (iLq - ioq - om*Cf*vcd)/Cf;
+    dx(vgB+9)  = (vcd - vbgd - R2*iod + om*L2*ioq)/L2;
+    dx(vgB+10) = (vcq - vbgq - R2*ioq - om*L2*iod)/L2;
+
+    % ---- 注入公共轴系 KCL 的电流: i_o^c = e^{j delta} i_o ----
+    iocd = c*iod - s*ioq;
+    iocq = s*iod + c*ioq;
+    injd(ib) = injd(ib) + iocd;
+    injq(ib) = injq(ib) + iocq;
+
+    Pg(g) = pg; Qg(g) = qg; wg(g) = om;
+end
+
+% =====================================================================
+%  GFL-PV：SRF-PLL + 电流 PI + LCL（+ 可选直流电压环）
+% =====================================================================
+for j = 1:n
+    off = m*Lg + (j-1)*Lp;
+    ib  = bus_gfl(j);
+    vb  = b0 + 2*(ib-1);
+
+    delta = x(off+1);
+    xipll = x(off+2);
+    xid   = x(off+3);
+    xiq   = x(off+4);
+    iLd   = x(off+5); iLq = x(off+6);
+    vcd   = x(off+7); vcq = x(off+8);
+    iod   = x(off+9); ioq = x(off+10);
+
+    vbd = x(vb+1); vbq = x(vb+2);
+    c = cos(delta); s = sin(delta);
+    % v_b^pll = e^{-j delta_p} v_b^c
+    vpd =  c*vbd + s*vbq;
+    vpq = -s*vbd + c*vbq;
+
+    % ---- SRF-PLL（使 q 轴电压趋于零）----
+    dx(off+2) = vpq;
+    wpl = w0 + Kppll*vpq + Kipll*xipll;
+    dx(off+1) = wpl - ws;
+
+    % ---- 输出功率（用于观测）----
+    pp = 1.5*(vcd*iod + vcq*ioq);
+    qq = 1.5*(vcq*iod - vcd*ioq);
+    Ppv(j) = pp; Qpv(j) = qq; wpl_arr(j) = wpl;
+
+    % ---- 电流指令：恒功率(PV MPPT 恒功率) / 恒流 / 直流电压环 ----
+    vpd_safe = max(vpd, 0.25*V0);
+    Ppv_eff  = Pp(j)*u(2) + u(2+m+j);
+    if eps_dc > 0.5
+        idc_off = off + 10 + 2*eps_d;
+        vdc  = x(idc_off+1);
+        xidc = x(idc_off+2);
+        edc  = vdc - Vdc_ref;
+        dx(idc_off+2) = edc;
+        dx(idc_off+1) = (Ppv_eff - pp - Ploss_dc)/(Cdc*vdc);
+        iLdref = Kp_dc*edc + Ki_dc*xidc;
+        iLqref = -(2/3)*Qp(j)/vpd_safe;
+    else
+        if pv_mode > 0.5
+            iLdref = (2/3)*Ppv_eff/vpd_safe;
+            iLqref = -(2/3)*Qp(j)/vpd_safe;
+        else
+            iLdref = iref_d;
+            iLqref = iref_q;
+        end
+    end
+
+    eid = iLdref - iLd;
+    eiq = iLqref - iLq;
+    dx(off+3) = eid;
+    dx(off+4) = eiq;
+
+    % ---- 电流内环 PI + 电容电压前馈 + 电感交叉解耦 ----
+    vid_cmd = Kpip*eid + Kiip*xid + g_ffp*vcd - g_decp*wpl*L1*iLq;
+    viq_cmd = Kpip*eiq + Kiip*xiq + g_ffp*vcq + g_decp*wpl*L1*iLd;
+    if eps_d > 0.5
+        xtd = x(off+11); xtq = x(off+12);
+        dx(off+11) = (-xtd + vid_cmd)/(Td/2);
+        dx(off+12) = (-xtq + viq_cmd)/(Td/2);
+        vid = 2*xtd - vid_cmd;
+        viq = 2*xtq - viq_cmd;
+    else
+        vid = vid_cmd;
+        viq = viq_cmd;
+    end
+
+    % ---- LCL（PLL 轴系，角速度 omega_pll）----
+    dx(off+5)  = (vid - vcd - R1*iLd + wpl*L1*iLq)/L1;
+    dx(off+6)  = (viq - vcq - R1*iLq - wpl*L1*iLd)/L1;
+    dx(off+7)  = (iLd - iod + wpl*Cf*vcq)/Cf;
+    dx(off+8)  = (iLq - ioq - wpl*Cf*vcd)/Cf;
+    dx(off+9)  = (vcd - vpd - R2*iod + wpl*L2*ioq)/L2;
+    dx(off+10) = (vcq - vpq - R2*ioq - wpl*L2*iod)/L2;
+
+    % ---- 注入公共轴系电流: i_o^c = e^{j delta_p} i_o ----
+    iocd = c*iod - s*ioq;
+    iocq = s*iod + c*ioq;
+    injd(ib) = injd(ib) + iocd;
+    injq(ib) = injq(ib) + iocq;
+end
+
+% =====================================================================
+%  网络：联络线 (NET-L，公共轴系 omega_s)
+% =====================================================================
+for l = 1:NL
+    off = l0 + 2*(l-1);
+    a = lf(l); b = lt(l);
+    va = b0 + 2*(a-1);
+    vb = b0 + 2*(b-1);
+    ild = x(off+1); ilq = x(off+2);
+    dx(off+1) = (x(va+1) - x(vb+1) - Rline(l)*ild + ws*Lline(l)*ilq)/Lline(l);
+    dx(off+2) = (x(va+2) - x(vb+2) - Rline(l)*ilq - ws*Lline(l)*ild)/Lline(l);
+    % 支路电流从 a 流向 b: 对 a 母线是流出, 对 b 母线是流入
+    injd(a) = injd(a) - ild;  injq(a) = injq(a) - ilq;
+    injd(b) = injd(b) + ild;  injq(b) = injq(b) + ilq;
+end
+
+% =====================================================================
+%  负荷：RL 支路（导纳缩放 u(1)） + 可选一阶 CPL
+% =====================================================================
+lscale = max(u(1), 1e-3);
+for z = 1:NB
+    off = r0 + 2*(z-1);
+    vz  = b0 + 2*(z-1);
+    vbd = x(vz+1); vbq = x(vz+2);
+    ild = x(off+1); ilq = x(off+2);
+    Rz  = RL(z)/lscale;
+    Lz  = LL(z)/lscale;
+    dx(off+1) = (vbd - Rz*ild + ws*Lz*ilq)/Lz;
+    dx(off+2) = (vbq - Rz*ilq - ws*Lz*ild)/Lz;
+    injd(z) = injd(z) - ild;
+    injq(z) = injq(z) - ilq;
+    Prl_out(z) = 1.5*(vbd*ild + vbq*ilq);
+    Qrl_out(z) = 1.5*(vbq*ild - vbd*ilq);
+end
+
+cplcount = 0;
+for z = 1:NB
+    if cplflag(z) > 0.5
+        off = c0 + 2*cplcount;
+        vz  = b0 + 2*(z-1);
+        vbd = x(vz+1); vbq = x(vz+2);
+        ild = x(off+1); ilq = x(off+2);
+        vmag2 = max(vbd*vbd + vbq*vbq, (0.05*V0)^2);
+        Pd = Pcpl(z)*u(1);
+        Qd = Qcpl(z)*u(1);
+        icd = (Pd*vbd + Qd*vbq)/(1.5*vmag2);
+        icq = (Pd*vbq - Qd*vbd)/(1.5*vmag2);
+        dx(off+1) = (icd - ild)/tauL(z);
+        dx(off+2) = (icq - ilq)/tauL(z);
+        injd(z) = injd(z) - ild;
+        injq(z) = injq(z) - ilq;
+        cplcount = cplcount + 1;
+    end
+end
+
+% =====================================================================
+%  母线并联电容 KCL (NET-KCL)
+% =====================================================================
+for z = 1:NB
+    vz  = b0 + 2*(z-1);
+    vbd = x(vz+1); vbq = x(vz+2);
+    dx(vz+1) = (injd(z) + ws*Cb(z)*vbq)/Cb(z);
+    dx(vz+2) = (injq(z) - ws*Cb(z)*vbd)/Cb(z);
+end
+
+% =====================================================================
+%  观测量 y = [Pg; Qg; wg; Ppv; Qpv; wpl; Vbus; fbus; Prl; Qrl]
+% =====================================================================
+Vbus = zeros(NB,1);
+fbus = zeros(NB,1);
+for z = 1:NB
+    vz  = b0 + 2*(z-1);
+    vbd = x(vz+1); vbq = x(vz+2);
+    vmag2 = max(vbd*vbd + vbq*vbq, 1e-9);
+    Vbus(z) = sqrt(vmag2);
+    wb = ws + (vbd*dx(vz+2) - vbq*dx(vz+1))/vmag2;
+    fbus(z) = wb/(2*pi);
+end
+
+y = [Pg; Qg; wg; Ppv; Qpv; wpl_arr; Vbus; fbus; Prl_out; Qrl_out];
+
+end
