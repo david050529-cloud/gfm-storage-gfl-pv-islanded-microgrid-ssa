@@ -1,7 +1,7 @@
 # extension-model：2 台 GFM-ESS + 3 台 GFL-PV 孤岛微电网（三母线辐射网络）
 
-依据 `../稳定性判据/gfm_gfl_v2_2.md` §3（通用 m 台 GFM + n 台 GFL 图论网络）搭建；设备模型与基准 `../base-model/base_version2_*.slx` 同源同参数。
-详细公式、特征值、实验与未完成项见 `../analysis/建模与实验报告.md`；P5/P6完善/P7/P8扩展见 `../analysis/P5_P6P7P8_进阶实验报告.md`（含 GFM 占比下界、PLL 上界、优化前后 ζ/α 与稳定域对比）。
+依据 `../稳定性判据和技术路线/gfm_gfl_v2_2.md` §3（通用 m 台 GFM + n 台 GFL 图论网络）搭建；设备模型与基准 `../base-model/base_version2_*.slx` 同源同参数。
+详细公式、特征值、实验与未完成项见 `../analysis/建模与实验报告.md`；P5/P6完善/P7/P8扩展见 `../analysis/P5_P6P7P8_进阶实验报告.md`（历史快照，含 GFM 占比下界、PLL 上界、旧 `zrob2` 优化对照）；当前最新整改（`zrob3`、高频/延时审计、有源阻尼、10% 负荷阶跃与蒙特卡洛）见 `../analysis/不足问题改进实施报告.md` 与 `../analysis/模型与实验总台账.md`。
 
 ## 拓扑
 
@@ -24,7 +24,7 @@ Bus1 (Cb=100uF) ──Line1 (R=0.05Ω, L=0.4mH)── Bus2 (Cb=100uF) ──Line
 | **`extension_2gfm_3gfl_F1.slx`** | **15** | **10** | **76** | **推荐基准**；洗出 + 虚拟阻抗 + 双 PI + LCL |
 | `extension_2gfm_3gfl_F2.slx` | 17 | 12 | 86 | F1 + 一阶 Padé（Td=150 µs，dq 两轴/台） |
 | `extension_2gfm_3gfl_F3.slx` | 17 | 14 | 92 | 加 GFL 直流环（DC 环 v_dc、ξ_dc） |
-| `extension_2gfm_3gfl_F1_opt.slx` / `_F2_opt.slx` | 15/17 | 10/12 | 76/86 | P7.5 八工况鲁棒协同优化的参数模型（`zrob2`，默认 `gamma_dec=0`；用 `mg_apply_z(mg_default_params('extension'), zrob2)` 复现参数） |
+| `extension_2gfm_3gfl_F1_opt.slx` / `_F2_opt.slx` | 15/17 | 10/12 | 76/86 | `zrob3` 九工况改进鲁棒协同优化参数模型（`k_ad=2 Ω`、`vset=1.07`、默认 `gamma_dec=0`；复现参数：`R3 = load('results/p7_opt_ext_robust3.mat'); p = mg_default_params('extension','k_ad',R3.k_ad); p.Vpk = R3.vset*p.Vpk; p = mg_apply_z(p, R3.zrob3);`，旧 `zrob2` 仅保存在 `results/p7_opt_ext_robust2.mat` 作历史对照） |
 
 状态排列（F1，76 阶）：GFM1/GFM2 各 15 状态（1–15、16–30）；GFL1/GFL2/GFL3 各 10 状态（31–40、41–50、51–60）；Bus1–3 的 v_d,v_q（61–66）；Line1–2 的 i_d,i_q（67–70）；Load1–3 的 RL 电流（71–76）。详细索引与标签见 `../analysis/mg_layout.m` / `results/modes_ext_*.csv`。
 

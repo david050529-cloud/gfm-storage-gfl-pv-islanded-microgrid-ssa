@@ -1,7 +1,7 @@
 # base_version2：1 台 GFM-ESS + 1 台 GFL-PV 孤岛微电网模型（V2）
 
-依据 `../稳定性判据/gfm_gfl_v2_2.md` 的 F1/F2/F3 建模口径，在 `base_version1.slx` 基础上重建。
-详细公式、结果、实验与未完成项见 `../analysis/建模与实验报告.md`；P5/P6完善/P7/P8扩展见 `../analysis/P5_P6P7P8_进阶实验报告.md`。
+依据 `../稳定性判据和技术路线/gfm_gfl_v2_2.md` 的 F1/F2/F3 建模口径，在 `base_version1.slx` 基础上重建。
+详细公式、结果、实验与未完成项见 `../analysis/建模与实验报告.md`；P5/P6完善/P7/P8扩展见 `../analysis/P5_P6P7P8_进阶实验报告.md`；最新整改（zrob3、高频/延时审计、有源阻尼、独立 Simscape 对照、E2 改进辨识）与统一清单见 `../analysis/不足问题改进实施报告.md` 和 `../analysis/模型与实验总台账.md`。
 
 ## 文件
 
@@ -12,7 +12,8 @@
 | **`base_version2_F1.slx`** | **29** | **推荐基准**：VSG 洗出 + 虚拟阻抗 + 电压/电流双 PI + LCL；GFL SRF-PLL + 电流 PI + LCL + 恒功率电流指令 |
 | `base_version2_F2.slx` | 33 | F1 + 一阶 Padé 数字延时（Td=150 µs，dq 两轴各 1 状态/台） |
 | `base_version2_F3.slx` | 35 | F2 + GFL 直流电压环（v_dc、ξ_dc） |
-| `base_version2_E2_lite.slx` | 29 | E2-lite 理想三相两电平 SPWM 开关函数（Vdc=800 V、10 kHz、固定步长 2 µs；无直流电容/死区/限流），用于开关纹波/静态均值验证；默认 StopTime=0.05 s，可覆盖到 0.3 s |
+| `base_version2_E2_lite.slx` | 29 | E2-lite 理想三相两电平 SPWM 开关函数（Vdc=800 V、10 kHz、固定步长 2 µs、log_ts=10 µs；无直流电容/死区/限流），用于开关纹波/静态均值及 3% 阶跃频率模态辨识；默认 StopTime=1.35 s（0.7 s 预稳态 + 0.6 s 阶跃） |
+| `independent_1gfm_1gfl_simscape.slx` | Simscape 物理 | 1 GFM + 1 GFL 单母线独立 Simscape 物理电路与 abc/dq 控制器（不调用 `mg_core_impl.m` 积分），用于跨平台交叉校验 |
 
 ## 相对 v1 的主要优化
 
