@@ -19,6 +19,10 @@
 | `run_sensitivity_core.m` | P6：洗出 D/τ_wh、PLL 带宽与 Hopf 上边界、PV 比例双向、GFM 容量占比边界 |
 | `run_sensitivity_extra.m` | P6：CPL、PV×CPL 二维、线路阻抗/RX、虚拟阻抗、数字延时 Td、电感解耦 γ_dec |
 | `run_gfm_share_plot.m` | 由 `sweep_gfm_share.csv` 重算 GFM 占比下边界并重绘图 |
+| `run_p14_optimization_search.m`、`run_p14_finalize.m`、`mg_cosim_robust_objective4.m` | zrob4 10 维鲁棒优化与最终折中固化 |
+| `run_p14_acceptance.m`、`run_p14_monte_carlo.m`、`run_p14_physical_mask.m`、`run_p14_exact_delay.m` | zrob4 12 工况/200 组 MC/物理可行域/精确纯延时复核 |
+| `run_p15_soc_analysis.m` | SOC 分层控制 S1/S2 时域仿真与图件 |
+| `run_all_p14p15.m` | 既有 16 步 `run_all` + zrob4/SOC 新分析的一键复现入口 |
 | `run_all.m` | 一键重建模型 + 复现全部结果（约数分钟，需 MATLAB 工具箱） |
 | `results/` | `baseline_summary.csv`、`modes_*.csv`、`sweep_*.csv`、`validation_*.csv`、`*.mat` |
 | `figures/` | 20 张结果图（极点、参与因子、各扫描、EMT 对照） |
@@ -71,9 +75,11 @@ out = sim(in);                        % out.log_x / out.log_y 为 Array 格式
 其他 V2 模型（2026-12-27 整改后）：
 - `base-model/base_version2_E2_lite.slx`：29 阶平均值 + 理想三相两电平 SPWM（Vdc=800 V、fc=10 kHz、固定步长 2 µs、默认停机 1.35 s；无直流电容/死区/限流）。
 - `base-model/independent_1gfm_1gfl_simscape.slx`：1 GFM + 1 GFL 单母线 Simscape 物理 R/L/C 对照模型，独立 abc/dq 控制器，不调用 `mg_core_impl` 积分。
-- `extension-model/extension_2gfm_3gfl_F1_opt.slx`、`_F2_opt.slx`：zrob3 改进鲁棒优化（k_ad=2 Ω、vset=1.07）。
+- `extension-model/extension_2gfm_3gfl_F1_opt.slx`、`_F2_opt.slx`：**zrob4** 改进鲁棒优化（k_ad=0.5 Ω、vset=1.08、Kpig=2.67、M=0.95×）。
+- `extension-model/extension_2gfm_3gfl_F1_soc.slx`：78 阶 SOC 分层控制 E 层模型（76 电气 + 2 SOC）；`run_p15_soc_analysis.m` 复现 S1/S2。
 
-全部 12 个 V2 模型已通过 `model_check(["all"]) = healthy`；总清单见 [模型与实验总台账.md](模型与实验总台账.md)。
+全部 13 个 V2 模型已通过 `model_check(["all"]) = healthy`；总清单见 [模型与实验总台账.md](模型与实验总台账.md)。
+zrob4/SOC 实施结果、未达标项与偏差说明见 [zrob4_soc改进实施报告.md](zrob4_soc改进实施报告.md)。
 
 ## 默认控制参数（节选）
 

@@ -54,4 +54,7 @@ for z = 1:p.NB
         kk = kk + 1;
     end
 end
+if isfield(L,'nsoc') && L.nsoc > 0
+    sc(L.s0+(1:L.nsoc)) = 1;
+end
 end

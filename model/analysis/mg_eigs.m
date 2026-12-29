@@ -9,7 +9,20 @@ function R = mg_eigs(p, x0, u0, mode)
 
 if nargin < 3 || isempty(u0), u0 = [1; 1; zeros(p.m+p.n,1)]; end
 if nargin < 4 || isempty(mode), mode = 'cs'; end
+% soc_mode=2 时 SOC 为 E 层慢状态；F 层小信号分析冻结 SOC（只保留电气状态）。
+if isfield(p,'soc_mode') && p.soc_mode > 1.5
+    if nargin >= 2 && ~isempty(x0) && numel(x0) >= p.m
+        p.soc_init = x0(end-p.m+1:end);
+    end
+    p.soc_mode = 1;
+end
 L = mg_layout(p);
+if nargin < 2 || isempty(x0) || numel(x0) > L.N
+    % 平衡点含 SOC 附加状态时截断；全阶 F 层分析不包含 SOC 状态
+    if nargin >= 2 && ~isempty(x0) && numel(x0) > L.N
+        x0 = x0(1:L.N);
+    end
+end
 if nargin < 2 || isempty(x0), x0 = mg_equilibrium(p); end
 A = mg_jacobian(p, x0, u0, mode);
 sc = L.scale;

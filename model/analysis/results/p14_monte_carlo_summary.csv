@@ -1,0 +1,2 @@
+model,stable_pass_rate,quality_pass_rate,first_solve_rate,alpha_min,alpha_median,zeta_low_min,Vmin_min_V,Vmax_max_V,f0_min_Hz,f0_max_Hz
+zrob4_F2,1,1,0.98,-10.4853130985049,-10.4630433917357,0.193516312575607,308.632156078525,335.024605565725,49.8645135776842,50.1335611004456

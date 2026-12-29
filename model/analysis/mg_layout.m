@@ -11,7 +11,13 @@ L.l0 = L.b0 + 2*p.NB;
 L.r0 = L.l0 + 2*p.NL;
 L.c0 = L.r0 + 2*p.NB;
 L.ncpl = sum(p.cpl_flag);
-L.N = L.c0 + 2*L.ncpl;
+L.s0 = L.c0 + 2*L.ncpl;               % 最后一个 CPL 状态之后的 0 基偏移（SOC 状态起点）
+if isfield(p,'soc_mode') && p.soc_mode > 0.5
+    L.nsoc = p.m * double(p.soc_mode > 1.5);
+else
+    L.nsoc = 0;
+end
+L.N = L.s0 + L.nsoc;
 
 % 相对偏移（1-based，GFM）
 L.g.delta = 1; L.g.omega = 2; L.g.Pf = 3; L.g.Qf = 4;
@@ -98,6 +104,10 @@ for z = 1:p.NB
         lab{o+2} = [nm '.i_q']; sc(o+2) = 100;
         kk = kk + 1;
     end
+end
+for g = 1:L.nsoc
+    lab{L.s0+g} = sprintf('GFM%d.SOC',g);
+    sc(L.s0+g) = 1;
 end
 L.labels = lab;
 L.scale = sc;

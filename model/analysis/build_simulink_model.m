@@ -21,6 +21,9 @@ if nargin < 2, opts = struct(); end
 
 def = struct('name','', 'folder','', 'eps_wh',1, 'eps_d',0, 'eps_dc',0, ...
     'e2_mode',0, 'Vdc_e2',800, 'fc_e2',[], 'opt_z',[], 'k_ad',0, 'vset',1, ...
+    'soc_mode',0, 'soc_init',[], 'k_soc',[], 'K_soc_hi',[], 'K_soc_lo',[], ...
+    'soc_ref',[], 'soc_hi_mid',[], 'soc_lo_mid',[], 'delta_soc',[], ...
+    'P_trans',[], 'E_eq',[], 'k_curt',[], 'f_th',[], 'eps_f',[], ...
     'log_ts',2e-4, 'fixed_step',1e-5, 'stop_time','2', 'save',true, 'quiet',false);
 fn = fieldnames(def);
 for i = 1:numel(fn)
@@ -53,6 +56,20 @@ p = mg_default_params(kind, 'eps_wh', opts.eps_wh, 'eps_d', opts.eps_d, 'eps_dc'
 if ~isempty(opts.fc_e2), p.fc_e2 = opts.fc_e2; end
 if opts.vset ~= 1, p.Vpk = opts.vset*p.Vpk; end
 if ~isempty(opts.opt_z), p = mg_apply_z(p, opts.opt_z); end
+% 可选 SOC 控制参数覆盖
+soc_fields = {'k_soc','K_soc_hi','K_soc_lo','soc_ref','soc_hi_mid','soc_lo_mid', ...
+    'delta_soc','P_trans','E_eq','k_curt','f_th','eps_f'};
+for i = 1:numel(soc_fields)
+    f = soc_fields{i};
+    if ~isempty(opts.(f)), p.(f) = opts.(f); end
+end
+p.soc_mode = opts.soc_mode;
+if ~isempty(opts.soc_init)
+    p.soc_init = opts.soc_init(:);
+    if numel(p.soc_init) ~= p.m
+        error('build_simulink_model:soc_init','soc_init 长度必须等于 GFM 台数 %d', p.m);
+    end
+end
 p.e2_mode = 0;
 [x0, ws, info] = mg_equilibrium(p);
 if info.exitflag < 1 || info.residual_inf > 1e-6
@@ -74,6 +91,7 @@ code = strrep(src, 'function [dx, y] = mg_core_impl(x, t, par, u)', ...
 code = regexprep(code, 'eps_wh\s*=\s*par\(33\);', sprintf('eps_wh = %g;', p.eps_wh));
 code = regexprep(code, 'eps_d\s*=\s*par\(34\);',  sprintf('eps_d = %g;', p.eps_d));
 code = regexprep(code, 'eps_dc\s*=\s*par\(35\);', sprintf('eps_dc = %g;', p.eps_dc));
+code = regexprep(code, 'soc_mode\s*=\s*par\(q\+1\);', sprintf('soc_mode = %g;', p.soc_mode));
 code = strrep(code, 'm  = par(44);', sprintf('m  = %d;', p.m));
 code = strrep(code, 'n  = par(45);', sprintf('n  = %d;', p.n));
 code = strrep(code, 'NB = par(46);', sprintf('NB = %d;', p.NB));
@@ -144,9 +162,9 @@ set_param(mdl, 'Description', sprintf([ ...
     '状态维数 N=%d；GFM=%d 台，GFL=%d 台，母线=%d，线路=%d。\n' ...
     'eps_wh=%g, eps_d=%g, eps_dc=%g；ws=%.6f rad/s。\n' ...
     '模型工作区变量：parvec, x0, u_ts, log_ts, u0。\n' ...
-    'RHS 与 mg_core_impl.m 完全一致（方程见块内代码）。'], ...
+    'soc_mode=%d；RHS 与 mg_core_impl.m 完全一致（方程见块内代码）。'], ...
     kind, char(string(1+(opts.eps_d>0)+(opts.eps_dc>0)+0)), N, p.m, p.n, p.NB, p.NL, ...
-    p.eps_wh, p.eps_d, p.eps_dc, ws));
+    p.eps_wh, p.eps_d, p.eps_dc, ws, p.soc_mode));
 
 if opts.save
     save_system(mdl, mdlfull);

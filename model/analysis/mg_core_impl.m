@@ -107,6 +107,31 @@ if numel(par) >= k + NB + 3
     k_ad = par(k+NB+3);
 end
 
+% ---- SOC 分层控制与过频弃光附加参数（旧版 par 无此段时默认关闭） ----
+Sp = 60e3;
+soc_mode = 0; k_soc = 1; K_soc_hi = 0; K_soc_lo = 0;
+soc_ref = 0.5; soc_hi_mid = 0.85; soc_lo_mid = 0.15; delta_soc = 0.025;
+P_trans = 5e3; E_eq = 1.5e6; k_curt = 1.25; f_th = 50.20; eps_f = 2*pi*0.02;
+soc_init = 0.5*ones(m,1);
+if numel(par) >= k + NB + 4 + 13 + m
+    q = k + NB + 4;
+    Sp       = par(q);
+    soc_mode = par(q+1);
+    k_soc    = par(q+2);
+    K_soc_hi = par(q+3);
+    K_soc_lo = par(q+4);
+    soc_ref  = par(q+5);
+    soc_hi_mid = par(q+6);
+    soc_lo_mid = par(q+7);
+    delta_soc  = par(q+8);
+    P_trans    = par(q+9);
+    E_eq       = par(q+10);
+    k_curt     = par(q+11);
+    f_th       = par(q+12);
+    eps_f      = par(q+13);
+    soc_init   = par(q+14:q+13+m);
+end
+
 % ---------------- 布局 ----------------
 Lg  = 14 + eps_wh + 2*eps_d;
 Lp  = 10 + 2*eps_d + 2*eps_dc;
@@ -115,7 +140,9 @@ l0  = b0 + 2*NB;
 r0  = l0 + 2*NL;
 c0  = r0 + 2*NB;
 ncpl = sum(cplflag);
-N   = c0 + 2*ncpl;
+nsoc = m * double(soc_mode > 1.5);
+s0  = c0 + 2*ncpl;                % 首个 SOC 状态的 1 基索引 = s0+1
+N   = s0 + nsoc;
 
 dx   = zeros(N,1);
 injd = zeros(NB,1);
@@ -170,8 +197,28 @@ for g = 1:m
     else
         dtran = dw;
     end
-    Peff = P0(g) + u(2+g);
-    dx(off+2) = (Peff - Pf - dw/m_droop - D*dtran)/M;
+    % ---- SOC 自适应有功下垂 + 上下限缓冲区光滑功率偏置 ----
+    m_eff = m_droop;
+    dP0_soc = 0;
+    if soc_mode > 0.5
+        if soc_mode > 1.5
+            socg = max(min(x(s0+g), 1.0), 0.0);
+        else
+            socg = max(min(soc_init(g), 1.0), 0.0);
+        end
+        soc_safe = max(socg, 0.02);
+        % 符号感知 SOC 自适应下垂：在任意频差符号下均满足
+        %   低 SOC -> 少放电；高 SOC -> 少充电。
+        % 原方案按 Δω<0 写的 m_dis/m_ch 在扩展基线 f0=50.08 Hz 下会反向
+        % （Δω>0 时 m 增大反而使 Pf=P0-Δω/m 增大），故用 tanh(dw/w_soc) 平滑取符号。
+        w_sign = tanh(dw/0.05);
+        m_eff = m_droop*(soc_safe/soc_ref)^(k_soc*w_sign);
+        s_hi = 0.5*(1 + tanh((soc_safe - soc_hi_mid)/delta_soc));
+        s_lo = 0.5*(1 + tanh((soc_lo_mid - soc_safe)/delta_soc));
+        dP0_soc = K_soc_hi*s_hi - K_soc_lo*s_lo;
+    end
+    Peff = P0(g) + u(2+g) + dP0_soc;
+    dx(off+2) = (Peff - Pf - dw/m_eff - D*dtran)/M;
 
     % ---- Q-V 下垂与静态虚拟阻抗（保留 omega_g L_v 乘积项）----
     Vstar = V0 + n_q*(Q0(g) - Qf);
@@ -231,6 +278,13 @@ for g = 1:m
     Pg(g) = pg; Qg(g) = qg; wg(g) = om;
 end
 
+% ---- E 层加速 SOC 积分状态（soc_mode=2）：SOCdot = -P_f / E_eq ----
+if soc_mode > 1.5
+    for g = 1:m
+        dx(s0+g) = -x((g-1)*Lg + 3)/E_eq;
+    end
+end
+
 % =====================================================================
 %  GFL-PV：SRF-PLL + 电流 PI + LCL（+ 可选直流电压环）
 % =====================================================================
@@ -266,6 +320,21 @@ for j = 1:n
     % ---- 电流指令：恒功率(PV MPPT 恒功率) / 恒流 / 直流电压环 ----
     vpd_safe = max(vpd, 0.25*V0);
     Ppv_eff  = Pp(j)*u(2) + u(2+m+j);
+    if soc_mode > 0.5
+        % FBS 过频弃光：softplus 平滑启动 + 光滑下界（避免 max 破坏复步微分）
+        % FBS 公共频率：取参考 GFM 的惯性频率状态（低频总线信号），
+        % 避免 GFL-PLL 瞬时频率直接反馈激发 LCL 高频模态。
+        if m >= 1
+            w_fbs = wg(1);
+        else
+            w_fbs = wpl;
+        end
+        uf = w_fbs - 2*pi*f_th;
+        sp = eps_f*log(1 + exp(uf/eps_f));
+        Praw = Ppv_eff - k_curt*Sp*sp/(2*pi);
+        dlt = 1e-3*Sp;
+        Ppv_eff = 0.5*(Praw + sqrt(Praw*Praw + dlt*dlt));
+    end
     if eps_dc > 0.5
         idc_off = off + 10 + 2*eps_d;
         vdc  = x(idc_off+1);

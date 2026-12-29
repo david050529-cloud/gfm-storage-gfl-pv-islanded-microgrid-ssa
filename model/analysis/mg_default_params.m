@@ -88,6 +88,23 @@ p.fc_e2     = p.fs_ctrl;         % PWM 载波频率 Hz
 % k_ad=0 时完全退化为原模型。单位 V/A（等效为与滤波电容串联的虚拟电阻）。
 p.k_ad      = 0;                 % 有源阻尼系数 Ohm（GFM/GFL 统一）
 
+% ---------- SOC 分层控制（soc_mode: 0=关闭, 1=F 层冻结 SOC, 2=E 层加速 SOC 状态） ----------
+% 方案见 ../创新点与改进建议/gfm_gfl_soc_zrob4.md §2.2-2.3。
+p.soc_mode = 0;
+p.soc_init = [];                 % 各 GFM 初始/冻结 SOC；长度 m，默认 0.5
+p.soc_ref  = 0.5;                % SOC 参考值
+p.k_soc    = 1.0;                % 自适应下垂指数
+p.K_soc_hi = 0.02*p.Sg;          % 高 SOC 功率偏置增益 W（0.02 p.u. × Sg，使 S2 渐近逼近 0.90）
+p.K_soc_lo = 0.1*p.Sg;           % 低 SOC 功率偏置增益 W
+p.soc_hi_mid = 0.85;             % 高 SOC 缓冲区中点
+p.soc_lo_mid = 0.15;             % 低 SOC 缓冲区中点
+p.delta_soc  = 0.025;            % 缓冲区过渡宽度
+p.P_trans    = 5e3;              % 充放电权重过渡功率 W
+p.E_eq       = 1.5e6;            % E 层加速等效容量 J（0.417 kWh）
+p.k_curt     = 1.25;             % 过频弃光斜率 p.u./Hz
+p.f_th       = 50.20;            % 过频弃光启动频率 Hz
+p.eps_f      = 2*pi*0.02;        % softplus 平滑宽度 rad/s
+
 % ---------- 工况（可按需覆盖）----------
 p.load_on   = 1;                 % 负荷投入系数（1=运行）
 switch lower(kind)
@@ -130,6 +147,13 @@ end
 % ---------- 可选字段覆盖 ----------
 for k = 1:2:numel(varargin)
     p.(varargin{k}) = varargin{k+1};
+end
+
+% SOC 初值长度必须与 GFM 台数一致；未给出时默认全 0.5
+if isempty(p.soc_init) || numel(p.soc_init) ~= p.m
+    p.soc_init = 0.5*ones(p.m,1);
+else
+    p.soc_init = p.soc_init(:);
 end
 
 % ---------- 由负荷 S 反算 RL 支路参数（每相星形等值，额定电压下消耗给定 P/Q）----------
