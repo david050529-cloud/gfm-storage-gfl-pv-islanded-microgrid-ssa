@@ -1,0 +1,29 @@
+function L = stage5_layout(p)
+%STAGE5_LAYOUT  Base 78-state microgrid layout plus 7 grid/pre-sync states.
+L = mg_layout(p);
+L.Nbase = L.N;
+L.Ng = 7;
+L.N = L.Nbase + L.Ng;
+L.ig_d = L.Nbase + 1;
+L.ig_q = L.Nbase + 2;
+L.ksw  = L.Nbase + 3;
+L.xth  = L.Nbase + 4;
+L.dw   = L.Nbase + 5;
+L.xv   = L.Nbase + 6;
+L.dv   = L.Nbase + 7;
+ny0 = 3*p.m + 3*p.n + 4*p.NB;
+L.Pcc_y = ny0 + 1;
+L.Qcc_y = ny0 + 2;
+L.igd_y = ny0 + 3;
+L.igq_y = ny0 + 4;
+L.Vpcc_y = ny0 + 5;
+L.Vg_y  = ny0 + 6;
+L.eth_y = ny0 + 7;
+L.ev_y  = ny0 + 8;
+L.ksw_y = ny0 + 9;
+L.dw_y  = ny0 + 10;
+L.dv_y  = ny0 + 11;
+L.syncok_y = ny0 + 12;
+L.cmd_y = ny0 + 13;
+L.ny = ny0 + 13;
+end

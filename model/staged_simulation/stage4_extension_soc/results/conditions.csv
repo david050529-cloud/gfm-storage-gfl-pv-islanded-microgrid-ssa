@@ -1,0 +1,5 @@
+tag,description,pv_per_unit_kW,load_scale,step_time_s,stop_time_s,soc_mode,soc1_init,soc2_init
+nominal,"Nominal PV, asymmetric SOC [0.75 0.25]",60,1,NaN,8,2,0.75,0.25
+pv_low,"Low PV 20 kW/unit, SOC [0.85 0.65]",20,1,NaN,8,2,0.85,0.65
+pv_high,"High PV 120 kW/unit, high SOC [0.82 0.82], 60 s",120,1,NaN,60,2,0.82,0.82
+load_step,"Nominal PV, +10% load step, SOC [0.80 0.35]",60,1.1,2,8,2,0.8,0.35

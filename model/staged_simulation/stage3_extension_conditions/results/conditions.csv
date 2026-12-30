@@ -1,0 +1,5 @@
+tag,description,pv_per_unit_kW,load_scale,step_time_s,stop_time_s,soc_mode,soc1_init,soc2_init
+nominal,"Nominal PV 60 kW/unit, nominal load",60,1,NaN,8,0,NaN,NaN
+pv_low,"Low PV 20 kW/unit, nominal load",20,1,NaN,8,0,NaN,NaN
+pv_high,"High PV 120 kW/unit, nominal load, 60 s",120,1,NaN,60,0,NaN,NaN
+load_step,"Nominal PV, +10% load step at 2 s",60,1.1,2,8,0,NaN,NaN

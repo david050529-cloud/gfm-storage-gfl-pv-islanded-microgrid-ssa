@@ -1,0 +1,9 @@
+function par = stage5_pack(p)
+%STAGE5_PACK  Append stage-5 grid interface parameters to the stage-4 vector.
+par = mg_pack(p);
+par = [par; p.Rg; p.Lg; p.tau_sw; p.tau_off; ...
+    p.Kp_th; p.Ki_th; p.Kp_v; p.Ki_v; ...
+    p.tau_sync; p.tau_rel; p.tau_reset; p.dw_lim; p.dv_lim; ...
+    p.Vg; p.wg_grid; p.theta_g0];
+par = double(par(:));
+end
