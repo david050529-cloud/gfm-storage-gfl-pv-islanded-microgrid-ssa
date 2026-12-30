@@ -13,6 +13,7 @@
 | 第3阶段 | 扩展模型四工况，分别为额定、低光伏、高光伏和 10% 负荷阶跃 | [s3_extension_F1.slx](stage3_extension_conditions/models/s3_extension_F1.slx) | [第3阶段报告](stage3_extension_conditions/report.md) |
 | 第4阶段 | 扩展模型启用 SOC 分层控制，重复四工况 | [s4_extension_soc.slx](stage4_extension_soc/models/s4_extension_soc.slx) | [第4阶段报告](stage4_extension_soc/report.md) |
 | 第5阶段 | 在第4阶段基础上加入公共电网戴维南支路、STS 和预同步，完成额定基准时序和五工况并离网验证 | [s5_grid_interface_soc.slx](stage5_grid_interface/models/s5_grid_interface_soc.slx) | [基准报告](stage5_grid_interface/report.md)，[多工况报告](stage5_grid_interface/conditions/report.md) |
+| 第5阶段（创新提高） | 基于 63 篇文献引入 MCCA 多层协同自适应约束（动态虚拟阻抗限流、并网低 SOC 储备、预同步协同弃光）与 FT-MSMR 保稳定混合降阶，突破 120 kW/台并网与 0.70 pu 跌落限流 | [s5_mcca_soc.slx](stage5_improved_constraints_mor/models/s5_mcca_soc.slx) | [创新与验证报告](stage5_improved_constraints_mor/report.md) |
 
 ## 阶段结果摘要
 
